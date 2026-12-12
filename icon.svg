@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="TEKISA">
+  <rect width="512" height="512" rx="112" fill="#111827"/>
+  <path d="M112 112h288v72H296v216h-80V184H112z" fill="#fbbf24"/>
+  <path d="M142 330h228v56H142z" rx="18" fill="#168544"/>
+  <text x="256" y="470" text-anchor="middle" font-family="Arial,sans-serif" font-size="42" font-weight="800" fill="#fff7ed">TEKISA</text>
+</svg>
