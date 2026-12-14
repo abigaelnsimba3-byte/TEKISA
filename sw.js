@@ -1,5 +1,5 @@
 'use strict';
-const CACHE_NAME = 'jn-boutique-pwa-v1';
+const CACHE_NAME = 'tekisa-pwa-v2';
 const APP_FILES = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', event => {
