@@ -139,7 +139,7 @@ function hideAuthGate(){const gate=document.getElementById('authGate');if(gate)g
 async function signInGoogle(){
   if(!supabaseClient){showAuthMessage('Connexion impossible : la bibliothèque Supabase ne s’est pas chargée. Vérifie Internet puis actualise.');return;}
   const btn=document.getElementById('googleLoginBtn');if(btn){btn.disabled=true;btn.textContent='Ouverture de Google...';}
-  const {error}=await supabaseClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:'https://abigaelnsimba3-byte.github.io/jn-boutique/'}});
+  const {error}=await supabaseClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:'https://abigaelnsimba3-byte.github.io/TEKISA/'}});
   if(error){showAuthMessage('Erreur Google : '+error.message);if(btn){btn.disabled=false;btn.textContent='🔐 Continuer avec Google';}}
 }
 async function signOutGoogle(){if(!supabaseClient)return;const {error}=await supabaseClient.auth.signOut();if(error)alert('Déconnexion impossible : '+error.message);}
