@@ -1,4 +1,4 @@
-name: Build APK - JN BOUTIQUE
+name: Build APK - TEKISA
 
 on:
   push:
@@ -22,6 +22,28 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.7'
+
+      - name: Préparer les icônes TEKISA
+        run: |
+          python3 -m pip install --quiet Pillow
+          python3 - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+
+          source = Image.open("icon-512.png").convert("RGBA")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          root = Path("/tmp/android-app/app/src/main/res")
+          for folder, size in sizes.items():
+              target = root / folder
+              target.mkdir(parents=True, exist_ok=True)
+              source.resize((size, size), Image.Resampling.LANCZOS).save(target / "ic_launcher.png", format="PNG", optimize=True)
+          PY
 
       - name: Créer le projet Android
         run: |
@@ -55,7 +77,7 @@ jobs:
           cat > /tmp/android-app/app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
-              <application android:label="JN BOUTIQUE" android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+              <application android:label="TEKISA" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
                   </activity>
@@ -78,5 +100,5 @@ jobs:
       - name: Envoyer l'APK
         uses: actions/upload-artifact@v4
         with:
-          name: JN-BOUTIQUE-APK
+          name: TEKISA-APK
           path: /tmp/android-app/app/build/outputs/apk/debug/app-debug.apk
