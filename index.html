@@ -505,6 +505,16 @@ async function ajouterArticle() {
   byId('nomArticle').value = ''; byId('prixArticle').value = ''; if (byId('stockArticle')) byId('stockArticle').value = '';
   showMessage('Article ebombami ! ' + nom + ' - ' + money(prix), 'succes');
 }
+async function ajouterStockArticle(id) {
+  const article = catalogue.find(x => String(x.id) === String(id));
+  if (!stockEnabled || !article || !await demanderPin()) return;
+  const raw = await askText('Quantité à ajouter pour ' + article.nom + ' :', '', 'number', 'Réapprovisionnement');
+  if (raw === null) return;
+  const qty = Number(raw);
+  if (!Number.isInteger(qty) || qty < 1) { showMessage('Entre une quantité entière supérieure à zéro.', 'erreur'); return; }
+  article.stock = Math.max(0, Number(article.stock) || 0) + qty;
+  sauvegarderCatalogue(); showMessage('Stock ajouté : ' + article.nom + ' (' + article.stock + ').', 'succes');
+}
 async function modifierArticle(id) {
   const article = catalogue.find(x => x.id === id); if (!article || !await demanderPin()) return;
   editArticleId = id; byId('nomArticle').value = article.nom; byId('prixArticle').value = article.prix;
@@ -520,7 +530,7 @@ function majCatalogue() {
   const q = (byId('rechercheCatalogue')?.value || '').toLowerCase(), qVente = (byId('rechercheArticleVente')?.value || '').trim().toLocaleLowerCase(), list = byId('listeCatalogue'), select = byId('produitSelect'), results = byId('resultatsRechercheVente');
   stockUi();
   if (byId('nbCatalogue')) byId('nbCatalogue').textContent = catalogue.length;
-  if (list) list.innerHTML = catalogue.filter(a => String(a.nom || '').toLowerCase().includes(q)).map(a => `<div class="art"><b>${esc(a.nom)}</b><br>${money(a.prix)}${stockEnabled ? '<br>Stock disponible : ' + (Number(a.stock) || 0) : ''}<div class="actions"><button class="btn-light" data-action="edit-article" data-id="${esc(a.id)}">Modifier</button><button class="btn-red" data-action="delete-article" data-id="${esc(a.id)}">Supprimer</button></div></div>`).join('') || '<div class="empty">Catalogue vide. Ajoute un article.</div>';
+  if (list) list.innerHTML = catalogue.filter(a => String(a.nom || '').toLowerCase().includes(q)).map(a => `<div class="art"><b>${esc(a.nom)}</b><br>${money(a.prix)}${stockEnabled ? '<br>Stock disponible : ' + (Number(a.stock) || 0) : ''}<div class="actions"><button class="btn-light" data-action="edit-article" data-id="${esc(a.id)}">Modifier</button>${stockEnabled ? '<button class="btn-light" data-action="restock-article" data-id="' + esc(a.id) + '">+ Ajouter stock</button>' : ''}<button class="btn-red" data-action="delete-article" data-id="${esc(a.id)}">Supprimer</button></div></div>`).join('') || '<div class="empty">Catalogue vide. Ajoute un article.</div>';
   const matches = qVente ? catalogue.filter(a => String(a.nom || '').toLocaleLowerCase().includes(qVente) && (!stockEnabled || Number(a.stock) > 0)) : [];
   if (results) results.innerHTML = !qVente ? '' : matches.length ? matches.slice(0, 30).map(a => `<button type="button" class="btn-light" data-action="choose-sale-article" data-id="${esc(a.id)}" style="display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px;margin:4px 0"><span>${esc(a.nom)}</span><b>${money(a.prix)}</b></button>`).join('') : '<div class="empty">Aucun article trouvé dans le catalogue.</div>';
   if (select) {
@@ -1013,6 +1023,7 @@ document.addEventListener('click', async event => {
       case 'add-article': await ajouterArticle(); break;
       case 'toggle-stock': await toggleStockMode(); break;
       case 'edit-article': await modifierArticle(id); break;
+      case 'restock-article': await ajouterStockArticle(id); break;
       case 'delete-article': await supprimerArticle(id); break;
       case 'add-payment': await ajouterPaiement(id); break;
       case 'payment-details': voirPaiements(id); break;
