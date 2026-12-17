@@ -87,7 +87,7 @@ hr{border:0;border-top:1px solid #e5e7eb;margin:18px 0}
 <label>Prix (Fc)</label><input id="prixArticle" type="number" min="1" placeholder="Ex: 40000">
 <div id="stockInputWrap" style="display:none"><label>Quantité disponible</label><input id="stockArticle" type="number" min="0" step="1" placeholder="Ex: 25"></div>
 <button class="btn-green" id="addArticleBtn" data-action="add-article">+ AJOUTER ARTICLE</button></div>
-<div class="card"><h3>📋 Liste ya catalogue (<span id="nbCatalogue">0</span>)</h3><input id="rechercheCatalogue" placeholder="🔍 Luka article..."><div id="listeCatalogue"></div></div></section>
+<div class="card"><h3>📋 Liste ya catalogue (<span id="nbCatalogue">0</span>)</h3><div id="stockSummary" class="art" style="display:none;margin-bottom:12px"><b>📊 RÉSUMÉ DU STOCK</b><div class="row" style="margin-top:8px"><div class="mini"><small>NOMBRE D’ARTICLES</small><b id="stockSummaryArticles">0</b></div><div class="mini"><small>QUANTITÉ TOTALE</small><b id="stockSummaryQuantity">0</b></div></div><div class="mini" style="margin-top:8px"><small>VALEUR POTENTIELLE DU STOCK (PRIX DE VENTE)</small><div class="big" id="stockSummaryValue">0 Fc</div></div></div><input id="rechercheCatalogue" placeholder="🔍 Luka article..."><div id="listeCatalogue"></div></div></section>
 
 <section id="page-niongo" class="hidden"><div class="card"><h3>🔴 NIONGO - Dettes</h3><button class="btn-dark" data-action="print-page">🖨️ Imprimer</button><div id="listeNiongo"></div></div></section>
 <section id="page-histo" class="hidden"><div class="card"><h3>📋 HISTO - Historique</h3><label>🔎 Recherche (date, client, article, facture)</label><input id="rechercheHisto" placeholder="Ex: 10 décembre, Adolo, Savon, 0012"><button class="btn-dark" data-action="print-page">🖨️ Imprimer</button><div id="listeHisto"></div></div></section>
@@ -530,6 +530,17 @@ function majCatalogue() {
   const q = (byId('rechercheCatalogue')?.value || '').toLowerCase(), qVente = (byId('rechercheArticleVente')?.value || '').trim().toLocaleLowerCase(), list = byId('listeCatalogue'), select = byId('produitSelect'), results = byId('resultatsRechercheVente');
   stockUi();
   if (byId('nbCatalogue')) byId('nbCatalogue').textContent = catalogue.length;
+  const stockSummary = byId('stockSummary');
+  if (stockSummary) {
+    stockSummary.style.display = stockEnabled ? 'block' : 'none';
+    if (stockEnabled) {
+      const totalQuantity = catalogue.reduce((sum, article) => sum + Math.max(0, Number(article.stock) || 0), 0);
+      const stockValue = catalogue.reduce((sum, article) => sum + Math.max(0, Number(article.stock) || 0) * Math.max(0, Number(article.prix) || 0), 0);
+      if (byId('stockSummaryArticles')) byId('stockSummaryArticles').textContent = catalogue.length;
+      if (byId('stockSummaryQuantity')) byId('stockSummaryQuantity').textContent = totalQuantity;
+      if (byId('stockSummaryValue')) byId('stockSummaryValue').textContent = money(stockValue);
+    }
+  }
   if (list) list.innerHTML = catalogue.filter(a => String(a.nom || '').toLowerCase().includes(q)).map(a => `<div class="art"><b>${esc(a.nom)}</b><br>${money(a.prix)}${stockEnabled ? '<br>Stock disponible : ' + (Number(a.stock) || 0) : ''}<div class="actions"><button class="btn-light" data-action="edit-article" data-id="${esc(a.id)}">Modifier</button>${stockEnabled ? '<button class="btn-light" data-action="restock-article" data-id="' + esc(a.id) + '">+ Ajouter stock</button>' : ''}<button class="btn-red" data-action="delete-article" data-id="${esc(a.id)}">Supprimer</button></div></div>`).join('') || '<div class="empty">Catalogue vide. Ajoute un article.</div>';
   const matches = qVente ? catalogue.filter(a => String(a.nom || '').toLocaleLowerCase().includes(qVente) && (!stockEnabled || Number(a.stock) > 0)) : [];
   if (results) results.innerHTML = !qVente ? '' : matches.length ? matches.slice(0, 30).map(a => `<button type="button" class="btn-light" data-action="choose-sale-article" data-id="${esc(a.id)}" style="display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px;margin:4px 0"><span>${esc(a.nom)}</span><b>${money(a.prix)}</b></button>`).join('') : '<div class="empty">Aucun article trouvé dans le catalogue.</div>';
