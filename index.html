@@ -562,7 +562,7 @@ async function toggleStockMode() {
 }
 function stockPlanForSale(oldChanges, newArticles) {
   const quantities = new Map(catalogue.map(a => [String(a.id), Math.max(0, Number(a.stock) || 0)]));
-  (Array.isArray(oldChanges) ? oldChanges : []).forEach(c => {
+  if (stockEnabled) (Array.isArray(oldChanges) ? oldChanges : []).forEach(c => {
     const id = String(c.articleId);
     if (quantities.has(id)) quantities.set(id, quantities.get(id) + Math.max(0, Number(c.quantity) || 0));
   });
