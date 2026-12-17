@@ -69,7 +69,7 @@ hr{border:0;border-top:1px solid #e5e7eb;margin:18px 0}
 <section id="page-vente" class="hidden"><div class="card"><h3 id="titreFormVente">🛒 TEKISA - Nouvelle vente</h3>
 <label>Kombo ya client</label><input id="client" placeholder="Ex: Jean"><label>Numéro du client</label><input id="numeroClient" placeholder="Ex: 09...">
 <h3>🧺 Ajouter les articles au panier</h3>
-<label>🔎 Rechercher un article dans le catalogue</label><input id="rechercheArticleVente" type="search" placeholder="Tape le nom de l’article..."><label>Choisir dans catalogue 📦</label><select id="produitSelect"><option value="">-- Choisir article --</option></select>
+<label>🔎 Rechercher un article dans le catalogue</label><input id="rechercheArticleVente" type="search" placeholder="Tape le nom de l’article..."><div id="resultatsRechercheVente" aria-live="polite"></div><label>Choisir dans catalogue 📦</label><select id="produitSelect"><option value="">-- Choisir article --</option></select>
 <small class="muted">Ou écris un produit qui n'est pas dans le catalogue :</small>
 <label>Produit</label><input id="produit" placeholder="Ex: Riz 25kg">
 <label>Prix unitaire (Fc)</label><input id="prixUnit" type="number" min="0" placeholder="Ex: 40000">
@@ -487,14 +487,24 @@ async function supprimerArticle(id) {
   catalogue = catalogue.filter(x => x.id !== id); sauvegarderCatalogue(); showMessage('Article supprimé.', 'succes');
 }
 function majCatalogue() {
-  const q = (byId('rechercheCatalogue')?.value || '').toLowerCase(), qVente = (byId('rechercheArticleVente')?.value || '').trim().toLocaleLowerCase(), list = byId('listeCatalogue'), select = byId('produitSelect');
+  const q = (byId('rechercheCatalogue')?.value || '').toLowerCase(), qVente = (byId('rechercheArticleVente')?.value || '').trim().toLocaleLowerCase(), list = byId('listeCatalogue'), select = byId('produitSelect'), results = byId('resultatsRechercheVente');
   if (byId('nbCatalogue')) byId('nbCatalogue').textContent = catalogue.length;
   if (list) list.innerHTML = catalogue.filter(a => String(a.nom || '').toLowerCase().includes(q)).map(a => `<div class="art"><b>${esc(a.nom)}</b><br>${money(a.prix)}<div class="actions"><button class="btn-light" data-action="edit-article" data-id="${esc(a.id)}">Modifier</button><button class="btn-red" data-action="delete-article" data-id="${esc(a.id)}">Supprimer</button></div></div>`).join('') || '<div class="empty">Catalogue vide. Ajoute un article.</div>';
+  const matches = qVente ? catalogue.filter(a => String(a.nom || '').toLocaleLowerCase().includes(qVente)) : [];
+  if (results) results.innerHTML = !qVente ? '' : matches.length ? matches.slice(0, 30).map(a => `<button type="button" class="btn-light" data-action="choose-sale-article" data-id="${esc(a.id)}" style="display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px;margin:4px 0"><span>${esc(a.nom)}</span><b>${money(a.prix)}</b></button>`).join('') : '<div class="empty">Aucun article trouvé dans le catalogue.</div>';
   if (select) {
     const old = select.value;
-    select.innerHTML = '<option value="">-- Choisir article --</option>' + catalogue.filter(a => String(a.nom || '').toLocaleLowerCase().includes(qVente)).map(a => `<option value="${esc(a.id)}">${esc(a.nom)} - ${money(a.prix)}</option>`).join('');
+    select.innerHTML = '<option value="">-- Choisir article --</option>' + catalogue.map(a => `<option value="${esc(a.id)}">${esc(a.nom)} - ${money(a.prix)}</option>`).join('');
     if (catalogue.some(a => a.id === old)) select.value = old;
   }
+}
+function choisirArticleRecherche(id) {
+  const select = byId('produitSelect');
+  if (!select || !catalogue.some(a => String(a.id) === String(id))) return;
+  select.value = id;
+  choisirArticle();
+  if (byId('rechercheArticleVente')) byId('rechercheArticleVente').value = '';
+  majCatalogue();
 }
 
 async function enregistrerVente() {
@@ -903,6 +913,7 @@ document.addEventListener('click', async event => {
       case 'print-page': imprimerPage(); break;
       case 'print-last-invoice': imprimerDerniereFacture(); break;
       case 'add-cart': ajouterAuPanier(); break;
+      case 'choose-sale-article': choisirArticleRecherche(id); break;
       case 'remove-cart': retirerDuPanier(Number(button.dataset.index)); break;
       case 'save-sale': await enregistrerVente(); break;
       case 'cancel-sale': resetForm(); show('accueil'); break;
