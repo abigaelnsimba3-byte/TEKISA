@@ -347,27 +347,38 @@ async function loadFromCloud() {
     let catalogueCloud = catalogueResult.data || null;
     let legacyData = null;
 
-    // Import de transition depuis l'ancienne ligne groupée, en lecture seule.
-    if (!salesCloud || !catalogueCloud) {
-      const oldDevicePrefix = String.fromCharCode(74, 78, 45);
-      const legacyId = oldDevicePrefix + ownerId;
-      const legacyResult = await supabaseClient.from('app_data').select('data').eq('id', legacyId).eq('owner_id', ownerId).maybeSingle();
-      if (legacyResult.error && legacyResult.error.code !== '42P01') throw legacyResult.error;
-      if (legacyResult.data?.data) legacyData = legacyResult.data.data;
+    // Lecture de l'ancienne ligne pour récupérer le marqueur de remise à zéro.
+    // Ce marqueur permet d'écarter une seule fois les anciennes données locales
+    // sur chaque appareil, sans effacer les nouvelles ventes lors des connexions suivantes.
+    const oldDevicePrefix = String.fromCharCode(74, 78, 45);
+    const legacyId = oldDevicePrefix + ownerId;
+    const legacyResult = await supabaseClient.from('app_data').select('data').eq('id', legacyId).eq('owner_id', ownerId).maybeSingle();
+    if (legacyResult.error && legacyResult.error.code !== '42P01') throw legacyResult.error;
+    if (legacyResult.data?.data) legacyData = legacyResult.data.data;
+
+    const resetAt = String(legacyData?.tekisa_reset_at || '');
+    const resetSeenKey = 'tekisa_reset_seen_' + ownerId;
+    const resetSeen = localStorage.getItem(resetSeenKey) || '';
+    const forceBlank = Boolean(resetAt && resetSeen !== resetAt);
+    if (forceBlank) {
+      localStorage.setItem(STORAGE_KEY, '[]');
+      localStorage.setItem(CATALOG_KEY, '[]');
+      localStorage.setItem(ownerKey('tekisa_sorties'), '[]');
+      localStorage.setItem(resetSeenKey, resetAt);
     }
 
     const cloudVentes = salesCloud ? safeJsonArray(salesCloud.ventes) : safeJsonArray(legacyData?.ventes);
-    const localVentes = safeJsonArray(localStorage.getItem(STORAGE_KEY));
+    const localVentes = forceBlank ? [] : safeJsonArray(localStorage.getItem(STORAGE_KEY));
     const mergedVentes = mergeById(cloudVentes, localVentes, 'id');
     localStorage.setItem(STORAGE_KEY, JSON.stringify(mergedVentes));
 
     const cloudCatalogue = catalogueCloud ? safeJsonArray(catalogueCloud.catalogue) : safeJsonArray(legacyData?.catalogue);
-    const localCatalogue = safeJsonArray(localStorage.getItem(CATALOG_KEY));
+    const localCatalogue = forceBlank ? [] : safeJsonArray(localStorage.getItem(CATALOG_KEY));
     const mergedCatalogue = mergeById(cloudCatalogue, localCatalogue, 'id');
     localStorage.setItem(CATALOG_KEY, JSON.stringify(mergedCatalogue));
 
     const cloudSorties = salesCloud ? safeJsonArray(salesCloud.sortiesCaisse) : safeJsonArray(legacyData?.sortiesCaisse);
-    const mergedSorties = mergeById(cloudSorties, sortiesCaisse(), 'id');
+    const mergedSorties = mergeById(cloudSorties, forceBlank ? [] : sortiesCaisse(), 'id');
     localStorage.setItem(ownerKey('tekisa_sorties'), JSON.stringify(mergedSorties));
 
     const cloudPin = catalogueCloud?.pinHash || legacyData?.pinHash || '';
