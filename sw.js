@@ -1,5 +1,5 @@
 'use strict';
-const CACHE_NAME = 'tekisa-pwa-v3';
+const CACHE_NAME = 'tekisa-pwa-v4';
 const APP_FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
