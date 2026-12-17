@@ -82,8 +82,10 @@ hr{border:0;border-top:1px solid #e5e7eb;margin:18px 0}
 <button class="btn-light" data-action="cancel-sale">Annuler</button></div></section>
 
 <section id="page-catalogue" class="hidden"><div class="card"><h3>📦 CATALOGUE - Articles & Prix</h3><button class="btn-dark" data-action="print-page">🖨️ Imprimer</button><p class="muted">Ajoute toi-même tes articles. 100, 500, même plus. Après, dans TEKISA tu choisis l'article et le prix se met tout seul.</p>
+<div class="art"><b>Gestion ya stock</b><p id="stockModeLabel" class="muted">Stock désactivé : fonctionnement habituel.</p><button class="btn-dark" id="stockModeBtn" data-action="toggle-stock">ACTIVER LE STOCK</button></div>
 <label>Kombo ya article</label><input id="nomArticle" placeholder="Ex: Riz 25kg, Huile Simba 10L">
 <label>Prix (Fc)</label><input id="prixArticle" type="number" min="1" placeholder="Ex: 40000">
+<div id="stockInputWrap" style="display:none"><label>Quantité disponible</label><input id="stockArticle" type="number" min="0" step="1" placeholder="Ex: 25"></div>
 <button class="btn-green" id="addArticleBtn" data-action="add-article">+ AJOUTER ARTICLE</button></div>
 <div class="card"><h3>📋 Liste ya catalogue (<span id="nbCatalogue">0</span>)</h3><input id="rechercheCatalogue" placeholder="🔍 Luka article..."><div id="listeCatalogue"></div></div></section>
 
@@ -120,8 +122,8 @@ let cloudAuthPromise = null;
 let activeAuthUserId = null;
 let currentUserEmail = '';
 let isAdmin = false;
-let STORAGE_KEY = '', CATALOG_KEY = '', TRIAL_KEY = '', SUB_KEY = '', SHOP_KEY = '';
-let ventes = [], catalogue = [], panier = [], editId = null, editArticleId = null;
+let STORAGE_KEY = '', CATALOG_KEY = '', TRIAL_KEY = '', SUB_KEY = '', SHOP_KEY = '', STOCK_MODE_KEY = '';
+let ventes = [], catalogue = [], panier = [], editId = null, editArticleId = null, stockEnabled = false;
 let derniereFacture = null;
 let adminUserRefs = new Map();
 let messageTimeout = null;
@@ -195,6 +197,7 @@ function setUserStorage(user) {
   TRIAL_KEY = 'tekisa_trial_start_' + uid;
   SUB_KEY = 'tekisa_subscription_until_' + uid;
   SHOP_KEY = 'tekisa_nom_' + uid;
+  STOCK_MODE_KEY = 'tekisa_stock_enabled_' + uid;
 
   // Migration locale des anciennes clés : l'ancien préfixe est reconstruit sans le conserver en clair.
   const oldPrefix = String.fromCharCode(106, 110, 95);
@@ -316,6 +319,7 @@ async function saveCatalogueToCloud() {
       catalogue: safeJsonArray(localStorage.getItem(CATALOG_KEY)),
       pinHash: localStorage.getItem(ownerKey('tekisa_pin')) || '',
       boutique: localStorage.getItem(SHOP_KEY) || 'TEKISA',
+      stock_enabled: localStorage.getItem(STOCK_MODE_KEY) === 'true',
       updated_at: new Date().toISOString()
     };
     const { error } = await supabaseClient.from('tekisa_catalogue').upsert(row, { onConflict: 'id' });
@@ -339,7 +343,7 @@ async function loadFromCloud() {
     const ownerId = await ensureCloudUser();
     const [salesResult, catalogueResult] = await Promise.all([
       supabaseClient.from('tekisa_ventes').select('ventes,sortiesCaisse').eq('id', DEVICE_ID).eq('owner_id', ownerId).maybeSingle(),
-      supabaseClient.from('tekisa_catalogue').select('catalogue,pinHash,boutique').eq('id', DEVICE_ID).eq('owner_id', ownerId).maybeSingle()
+      supabaseClient.from('tekisa_catalogue').select('catalogue,pinHash,boutique,stock_enabled').eq('id', DEVICE_ID).eq('owner_id', ownerId).maybeSingle()
     ]);
     if (salesResult.error) throw salesResult.error;
     if (catalogueResult.error) throw catalogueResult.error;
@@ -376,6 +380,7 @@ async function loadFromCloud() {
     const localCatalogue = forceBlank ? [] : safeJsonArray(localStorage.getItem(CATALOG_KEY));
     const mergedCatalogue = mergeById(cloudCatalogue, localCatalogue, 'id');
     localStorage.setItem(CATALOG_KEY, JSON.stringify(mergedCatalogue));
+    if (typeof catalogueCloud?.stock_enabled === 'boolean') localStorage.setItem(STOCK_MODE_KEY, catalogueCloud.stock_enabled ? 'true' : 'false');
 
     const cloudSorties = salesCloud ? safeJsonArray(salesCloud.sortiesCaisse) : safeJsonArray(legacyData?.sortiesCaisse);
     const mergedSorties = mergeById(cloudSorties, forceBlank ? [] : sortiesCaisse(), 'id');
@@ -417,7 +422,7 @@ function charger() {
   });
   sauvegarderSilencieux();
 }
-function chargerCatalogue() { catalogue = safeJsonArray(localStorage.getItem(CATALOG_KEY)); majCatalogue(); }
+function chargerCatalogue() { catalogue = safeJsonArray(localStorage.getItem(CATALOG_KEY)); stockEnabled = localStorage.getItem(STOCK_MODE_KEY) === 'true'; majCatalogue(); }
 function sauvegarderCatalogue() { localStorage.setItem(CATALOG_KEY, JSON.stringify(catalogue)); saveCatalogueToCloud(); majCatalogue(); }
 function sauverSorties(arr) { localStorage.setItem(ownerKey('tekisa_sorties'), JSON.stringify(arr)); saveVentesToCloud(); }
 
@@ -431,6 +436,12 @@ function choisirArticle() {
   if (!a) return;
   byId('produit').value = a.nom; byId('prixUnit').value = a.prix; calc();
 }
+function stockUi() {
+  const label = byId('stockModeLabel'), button = byId('stockModeBtn'), wrap = byId('stockInputWrap');
+  if (label) label.textContent = stockEnabled ? 'Stock activé : les ventes diminuent les quantités.' : 'Stock désactivé : fonctionnement habituel.';
+  if (button) button.textContent = stockEnabled ? 'DÉSACTIVER LE STOCK' : 'ACTIVER LE STOCK';
+  if (wrap) wrap.style.display = stockEnabled ? 'block' : 'none';
+}
 function totalDuPanier() { return panier.reduce((sum, item) => sum + item.prix * item.quantite, 0); }
 function afficherPanier() {
   const zone = byId('listePanier'); if (!zone) return;
@@ -442,7 +453,13 @@ function ajouterAuPanier() {
   const nom = byId('produit').value.trim(), prix = Number(byId('prixUnit').value), quantite = Number(byId('quantite').value);
   if (!nom) { showMessage('Choisis ou écris un produit.', 'erreur'); return; }
   if (!Number.isFinite(prix) || prix <= 0 || !Number.isInteger(quantite) || quantite < 1) { showMessage('Vérifie le prix et la quantité.', 'erreur'); return; }
-  panier.push({ nom, prix, quantite });
+  const selected = catalogue.find(a => String(a.id) === String(byId('produitSelect').value) && a.nom === nom && Number(a.prix) === prix);
+  if (stockEnabled && !selected) { showMessage('Stock activé : choisis un article du catalogue.', 'erreur'); return; }
+  if (stockEnabled) {
+    const already = panier.filter(x => String(x.articleId) === String(selected.id)).reduce((n, x) => n + x.quantite, 0);
+    if ((Number(selected.stock) || 0) < already + quantite) { showMessage('Stock insuffisant. Disponible : ' + (Number(selected.stock) || 0) + '.', 'erreur'); return; }
+  }
+  panier.push({ nom, prix, quantite, articleId: selected?.id || null });
   byId('produit').value = ''; byId('prixUnit').value = ''; byId('quantite').value = 1; byId('produitSelect').value = '';
   calc(); afficherPanier();
 }
@@ -471,25 +488,27 @@ function show(page) {
 }
 
 async function ajouterArticle() {
-  const nom = byId('nomArticle').value.trim(), prix = Number(byId('prixArticle').value);
+  const nom = byId('nomArticle').value.trim(), prix = Number(byId('prixArticle').value), stock = Number(byId('stockArticle')?.value);
   if (!nom) { showMessage('Tia kombo ya article.', 'erreur'); return; }
   if (!Number.isFinite(prix) || prix <= 0) { showMessage('Tia prix correct.', 'erreur'); return; }
+  if (stockEnabled && (!Number.isInteger(stock) || stock < 0)) { showMessage('Entre une quantité de stock valide.', 'erreur'); return; }
   if (!await demanderPin()) return;
   if (editArticleId) {
     const article = catalogue.find(x => x.id === editArticleId); if (!article) return;
-    article.nom = nom; article.prix = prix; editArticleId = null;
+    article.nom = nom; article.prix = prix; if (stockEnabled) article.stock = stock; editArticleId = null;
     byId('addArticleBtn').textContent = '+ AJOUTER ARTICLE';
-    sauvegarderCatalogue(); byId('nomArticle').value = ''; byId('prixArticle').value = '';
+    sauvegarderCatalogue(); byId('nomArticle').value = ''; byId('prixArticle').value = ''; if (byId('stockArticle')) byId('stockArticle').value = '';
     showMessage('Article modifié.', 'succes'); return;
   }
-  catalogue.push({ id: 'A' + Date.now(), nom, prix });
-  catalogue.sort((a, b) => a.nom.localeCompare(b.nom)); sauvegarderCatalogue();
-  byId('nomArticle').value = ''; byId('prixArticle').value = '';
+  const article = { id: 'A' + Date.now(), nom, prix }; if (stockEnabled) article.stock = stock;
+  catalogue.push(article); catalogue.sort((a, b) => a.nom.localeCompare(b.nom)); sauvegarderCatalogue();
+  byId('nomArticle').value = ''; byId('prixArticle').value = ''; if (byId('stockArticle')) byId('stockArticle').value = '';
   showMessage('Article ebombami ! ' + nom + ' - ' + money(prix), 'succes');
 }
 async function modifierArticle(id) {
   const article = catalogue.find(x => x.id === id); if (!article || !await demanderPin()) return;
   editArticleId = id; byId('nomArticle').value = article.nom; byId('prixArticle').value = article.prix;
+  if (byId('stockArticle')) byId('stockArticle').value = Number.isInteger(Number(article.stock)) ? Number(article.stock) : '';
   byId('addArticleBtn').textContent = 'ENREGISTRER MODIFICATION'; show('catalogue'); byId('nomArticle').focus();
 }
 async function supprimerArticle(id) {
@@ -499,16 +518,71 @@ async function supprimerArticle(id) {
 }
 function majCatalogue() {
   const q = (byId('rechercheCatalogue')?.value || '').toLowerCase(), qVente = (byId('rechercheArticleVente')?.value || '').trim().toLocaleLowerCase(), list = byId('listeCatalogue'), select = byId('produitSelect'), results = byId('resultatsRechercheVente');
+  stockUi();
   if (byId('nbCatalogue')) byId('nbCatalogue').textContent = catalogue.length;
-  if (list) list.innerHTML = catalogue.filter(a => String(a.nom || '').toLowerCase().includes(q)).map(a => `<div class="art"><b>${esc(a.nom)}</b><br>${money(a.prix)}<div class="actions"><button class="btn-light" data-action="edit-article" data-id="${esc(a.id)}">Modifier</button><button class="btn-red" data-action="delete-article" data-id="${esc(a.id)}">Supprimer</button></div></div>`).join('') || '<div class="empty">Catalogue vide. Ajoute un article.</div>';
-  const matches = qVente ? catalogue.filter(a => String(a.nom || '').toLocaleLowerCase().includes(qVente)) : [];
+  if (list) list.innerHTML = catalogue.filter(a => String(a.nom || '').toLowerCase().includes(q)).map(a => `<div class="art"><b>${esc(a.nom)}</b><br>${money(a.prix)}${stockEnabled ? '<br>Stock disponible : ' + (Number(a.stock) || 0) : ''}<div class="actions"><button class="btn-light" data-action="edit-article" data-id="${esc(a.id)}">Modifier</button><button class="btn-red" data-action="delete-article" data-id="${esc(a.id)}">Supprimer</button></div></div>`).join('') || '<div class="empty">Catalogue vide. Ajoute un article.</div>';
+  const matches = qVente ? catalogue.filter(a => String(a.nom || '').toLocaleLowerCase().includes(qVente) && (!stockEnabled || Number(a.stock) > 0)) : [];
   if (results) results.innerHTML = !qVente ? '' : matches.length ? matches.slice(0, 30).map(a => `<button type="button" class="btn-light" data-action="choose-sale-article" data-id="${esc(a.id)}" style="display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px;margin:4px 0"><span>${esc(a.nom)}</span><b>${money(a.prix)}</b></button>`).join('') : '<div class="empty">Aucun article trouvé dans le catalogue.</div>';
   if (select) {
     const old = select.value;
-    select.innerHTML = '<option value="">-- Choisir article --</option>' + catalogue.map(a => `<option value="${esc(a.id)}">${esc(a.nom)} - ${money(a.prix)}</option>`).join('');
+    select.innerHTML = '<option value="">-- Choisir article --</option>' + catalogue.filter(a => !stockEnabled || Number(a.stock) > 0).map(a => `<option value="${esc(a.id)}">${esc(a.nom)} - ${money(a.prix)}${stockEnabled ? ' (Stock ' + (Number(a.stock) || 0) + ')' : ''}</option>`).join('');
     if (catalogue.some(a => a.id === old)) select.value = old;
   }
 }
+
+async function toggleStockMode() {
+  if (!await demanderPin()) return;
+  if (stockEnabled) {
+    stockEnabled = false; localStorage.setItem(STOCK_MODE_KEY, 'false'); sauvegarderCatalogue();
+    showMessage('Gestion de stock désactivée. Les ventes continuent normalement.', 'succes'); return;
+  }
+  const pending = [];
+  for (const article of catalogue) {
+    if (!Number.isInteger(Number(article.stock)) || Number(article.stock) < 0 || article.stock === undefined) {
+      const raw = await askText('Quantité initiale disponible pour ' + article.nom + ' :', '0', 'number', 'Initialiser le stock');
+      if (raw === null) return;
+      const qty = Number(raw);
+      if (!Number.isInteger(qty) || qty < 0) { showMessage('Quantité invalide pour ' + article.nom + '.', 'erreur'); return; }
+      pending.push([article, qty]);
+    }
+  }
+  pending.forEach(([article, qty]) => { article.stock = qty; });
+  stockEnabled = true; localStorage.setItem(STOCK_MODE_KEY, 'true'); sauvegarderCatalogue();
+  showMessage('Gestion de stock activée.', 'succes');
+}
+function stockPlanForSale(oldChanges, newArticles) {
+  const quantities = new Map(catalogue.map(a => [String(a.id), Math.max(0, Number(a.stock) || 0)]));
+  (Array.isArray(oldChanges) ? oldChanges : []).forEach(c => {
+    const id = String(c.articleId);
+    if (quantities.has(id)) quantities.set(id, quantities.get(id) + Math.max(0, Number(c.quantity) || 0));
+  });
+  const changes = new Map();
+  if (stockEnabled) {
+    for (const item of newArticles) {
+      if (!item.articleId || !quantities.has(String(item.articleId))) return { ok: false, message: 'Stock activé : utilise uniquement les articles du catalogue.' };
+      const id = String(item.articleId), qty = Math.max(1, Number(item.quantite) || 1);
+      changes.set(id, (changes.get(id) || 0) + qty);
+    }
+    for (const [id, qty] of changes) if (quantities.get(id) < qty) {
+      const article = catalogue.find(a => String(a.id) === id);
+      return { ok: false, message: 'Stock insuffisant pour ' + (article?.nom || 'cet article') + '. Disponible : ' + quantities.get(id) + '.' };
+    }
+    for (const [id, qty] of changes) quantities.set(id, quantities.get(id) - qty);
+  }
+  return { ok: true, quantities, changes: Array.from(changes, ([articleId, quantity]) => ({ articleId, quantity })) };
+}
+function appliquerStockPlan(plan) {
+  if (!plan?.ok) return;
+  let changed = false;
+  catalogue.forEach(a => {
+    const id = String(a.id);
+    if (plan.quantities.has(id) && Number(a.stock) !== plan.quantities.get(id)) {
+      a.stock = plan.quantities.get(id); changed = true;
+    }
+  });
+  if (changed) sauvegarderCatalogue();
+}
+
 function choisirArticleRecherche(id) {
   const select = byId('produitSelect');
   if (!select || !catalogue.some(a => String(a.id) === String(id))) return;
@@ -525,6 +599,10 @@ async function enregistrerVente() {
   if (paye < 0 || paye > total || (moyen === 'niongo' && paye !== 0)) { showMessage('Vérifie le montant payé. Pour NIONGO, saisis 0.', 'erreur'); return; }
   if (moyen === 'mobile' && paye > 0 && !transaction) { showMessage('Numéro de transaction obligatoire pour Mobile Money.', 'erreur'); return; }
   if (editId && !await demanderPin()) return;
+  const oldSale = editId ? ventes.find(x => x.id === editId) : null;
+  if (editId && !oldSale) return;
+  const stockPlan = stockPlanForSale(oldSale?.stockChanges || [], panier);
+  if (!stockPlan.ok) { showMessage(stockPlan.message, 'erreur'); return; }
   const articles = panier.map(x => ({ ...x }));
   const resume = articles.map(x => x.nom + (x.quantite > 1 ? ' x' + x.quantite : '')).join(', ');
   const now = new Date(), date = now.toLocaleString('fr-FR');
@@ -533,15 +611,17 @@ async function enregistrerVente() {
     vente = ventes.find(x => x.id === editId); if (!vente) return;
     if (paye < vente.paye) { showMessage('Les paiements déjà enregistrés ne peuvent pas être effacés ici. Enregistre un remboursement comme sortie de caisse avec motif.', 'attention'); return; }
     const delta = paye - vente.paye;
+    vente.stockChanges = stockPlan.changes;
     vente.client = client; vente.numeroClient = byId('numeroClient').value.trim(); vente.articles = articles;
     vente.produit = resume; vente.total = total; vente.paye = paye; vente.reste = total - paye;
     vente.paiements = Array.isArray(vente.paiements) ? vente.paiements : [];
     if (delta > 0) vente.paiements.push({ montant: delta, date, jour: todayKey(), moyen, transaction, note: 'Complément lors de modification' });
   } else {
     const numero = String(Math.max(0, ...ventes.map(x => Number(x.numeroFacture) || 0)) + 1).padStart(4, '0');
-    vente = { id: 'V' + Date.now(), numeroFacture: numero, client, numeroClient: byId('numeroClient').value.trim(), articles, produit: resume, total, paye, reste: total - paye, date, createdAt: now.toISOString(), jour: todayKey(), moyenPaiement: moyen, transaction, paiements: paye ? [{ montant: paye, date, jour: todayKey(), moyen, transaction }] : [] };
+    vente = { id: 'V' + Date.now(), numeroFacture: numero, client, numeroClient: byId('numeroClient').value.trim(), articles, stockChanges: stockPlan.changes, produit: resume, total, paye, reste: total - paye, date, createdAt: now.toISOString(), jour: todayKey(), moyenPaiement: moyen, transaction, paiements: paye ? [{ montant: paye, date, jour: todayKey(), moyen, transaction }] : [] };
     ventes.unshift(vente);
   }
+  appliquerStockPlan(stockPlan);
   derniereFacture = { ...vente, articles };
   sauvegarder(); maj(); resetForm();
   byId('zoneFacture').innerHTML = '<div class="notice">Facture N°' + numeroFacture(derniereFacture) + ' prête. Appuie sur Imprimer facture.</div>';
@@ -576,18 +656,20 @@ async function voirPaiements(id) {
 async function modifierVente(id) {
   const vente = ventes.find(x => x.id === id); if (!vente || !await demanderPin()) return;
   editId = id; byId('client').value = vente.client; byId('numeroClient').value = vente.numeroClient || '';
-  panier = convertirAncienneVente(vente).map(a => ({ nom: a.nom, prix: Number(a.prix) || 0, quantite: Number(a.quantite) || 1 }));
+  panier = convertirAncienneVente(vente).map(a => ({ nom: a.nom, prix: Number(a.prix) || 0, quantite: Number(a.quantite) || 1, articleId: a.articleId || null }));
   byId('paye').value = vente.paye; byId('titreFormVente').textContent = '✏️ MODIFIER VENTE';
   byId('saveSaleBtn').textContent = '💾 ENREGISTRER MODIFICATION'; afficherPanier(); show('vente');
 }
 async function supprimerVente(id) {
   const vente = ventes.find(x => x.id === id); if (!vente || !await demanderPin()) return;
   if (!await askDecision('Supprimer la vente de ' + vente.client + ' ?')) return;
+  const stockPlan = stockPlanForSale(vente.stockChanges || [], []);
+  if (stockPlan.ok) appliquerStockPlan(stockPlan);
   ventes = ventes.filter(x => x.id !== id); sauvegarder(); maj(); showMessage('Vente supprimée.', 'succes');
 }
 
 function exporter() {
-  const data = { application: 'TEKISA', version: 4, exporteLe: new Date().toISOString(), ventes, catalogue };
+  const data = { application: 'TEKISA', version: 5, exporteLe: new Date().toISOString(), ventes, catalogue, stockEnabled };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = 'TEKISA_sauvegarde_' + todayKey() + '.json'; document.body.appendChild(a); a.click(); a.remove();
@@ -612,7 +694,7 @@ async function importer() {
         return { ...v, id: v.id || ('I' + Date.now() + i), total, paye, reste: total - paye, jour: v.jour || dateKeyFrom(v.date), paiements: Array.isArray(v.paiements) ? v.paiements : [] };
       });
       sauvegarder();
-      if (parsed.catalogue && Array.isArray(parsed.catalogue)) { catalogue = parsed.catalogue; sauvegarderCatalogue(); }
+      if (parsed.catalogue && Array.isArray(parsed.catalogue)) { catalogue = parsed.catalogue; if (typeof parsed.stockEnabled === 'boolean') { stockEnabled = parsed.stockEnabled; localStorage.setItem(STOCK_MODE_KEY, stockEnabled ? 'true' : 'false'); } sauvegarderCatalogue(); }
       maj(); show('accueil'); showMessage('Sauvegarde récupérée. Malamu !', 'succes');
     } catch (error) { showMessage('Fichier non valide.', 'erreur'); }
   };
@@ -929,6 +1011,7 @@ document.addEventListener('click', async event => {
       case 'save-sale': await enregistrerVente(); break;
       case 'cancel-sale': resetForm(); show('accueil'); break;
       case 'add-article': await ajouterArticle(); break;
+      case 'toggle-stock': await toggleStockMode(); break;
       case 'edit-article': await modifierArticle(id); break;
       case 'delete-article': await supprimerArticle(id); break;
       case 'add-payment': await ajouterPaiement(id); break;
