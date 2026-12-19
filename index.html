@@ -87,7 +87,7 @@ hr{border:0;border-top:1px solid #e5e7eb;margin:18px 0}
 <label>Prix (Fc)</label><input id="prixArticle" type="number" min="1" placeholder="Ex: 40000">
 <div id="stockInputWrap" style="display:none"><label>Quantité disponible</label><input id="stockArticle" type="number" min="0" step="1" placeholder="Ex: 25"></div>
 <button class="btn-green" id="addArticleBtn" data-action="add-article">+ AJOUTER ARTICLE</button></div>
-<div class="card"><h3>📋 Liste ya catalogue (<span id="nbCatalogue">0</span>)</h3><div id="stockSummary" class="art" style="display:none;margin-bottom:12px"><b>📊 RÉSUMÉ DU STOCK</b><div class="row" style="margin-top:8px"><div class="mini"><small>NOMBRE D’ARTICLES</small><b id="stockSummaryArticles">0</b></div><div class="mini"><small>QUANTITÉ TOTALE</small><b id="stockSummaryQuantity">0</b></div></div><div class="mini" style="margin-top:8px"><small>VALEUR POTENTIELLE DU STOCK (PRIX DE VENTE)</small><div class="big" id="stockSummaryValue">0 Fc</div></div></div><input id="rechercheCatalogue" placeholder="🔍 Luka article..."><div id="listeCatalogue"></div></div></section>
+<div class="card"><h3>📋 Liste ya catalogue (<span id="nbCatalogue">0</span>)</h3><div id="stockSummary" class="art" style="display:none;margin-bottom:12px"><b>📊 RÉSUMÉ DU STOCK</b><div class="row" style="margin-top:8px"><div class="mini"><small>NOMBRE D’ARTICLES</small><b id="stockSummaryArticles">0</b></div><div class="mini"><small>QUANTITÉ TOTALE</small><b id="stockSummaryQuantity">0</b></div></div><div class="mini" style="margin-top:8px"><small>VALEUR POTENTIELLE DU STOCK (PRIX DE VENTE)</small><div class="big" id="stockSummaryValue">0 Fc</div></div></div><input id="rechercheCatalogue" placeholder="🔍 Luka article (avec ou sans accent)..."><div id="listeCatalogue"></div></div></section>
 
 <section id="page-niongo" class="hidden"><div class="card"><h3>🔴 NIONGO - Dettes</h3><button class="btn-dark" data-action="print-page">🖨️ Imprimer</button><div id="listeNiongo"></div></div></section>
 <section id="page-histo" class="hidden"><div class="card"><h3>📋 HISTO - Historique</h3><label>🔎 Recherche (date, client, article, facture)</label><input id="rechercheHisto" placeholder="Ex: 10 décembre, Adolo, Savon, 0012"><button class="btn-dark" data-action="print-page">🖨️ Imprimer</button><div id="listeHisto"></div></div></section>
@@ -487,11 +487,30 @@ function show(page) {
   if (page === 'histo') majHisto();
 }
 
+function normaliserRechercheArticle(valeur) {
+  return String(valeur || '')
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 async function ajouterArticle() {
   const nom = byId('nomArticle').value.trim(), prix = Number(byId('prixArticle').value), stock = Number(byId('stockArticle')?.value);
   if (!nom) { showMessage('Tia kombo ya article.', 'erreur'); return; }
   if (!Number.isFinite(prix) || prix <= 0) { showMessage('Tia prix correct.', 'erreur'); return; }
   if (stockEnabled && (!Number.isInteger(stock) || stock < 0)) { showMessage('Entre une quantité de stock valide.', 'erreur'); return; }
+  const doublon = catalogue.find(x =>
+    normaliserRechercheArticle(x.nom) === normaliserRechercheArticle(nom) &&
+    String(x.id) !== String(editArticleId || '')
+  );
+  if (doublon) {
+    showMessage(stockEnabled
+      ? 'Cet article existe déjà. Utilise + Ajouter stock sur sa fiche.'
+      : 'Cet article existe déjà dans le catalogue.', 'attention');
+    return;
+  }
   if (!await demanderPin()) return;
   if (editArticleId) {
     const article = catalogue.find(x => x.id === editArticleId); if (!article) return;
@@ -527,7 +546,7 @@ async function supprimerArticle(id) {
   catalogue = catalogue.filter(x => x.id !== id); sauvegarderCatalogue(); showMessage('Article supprimé.', 'succes');
 }
 function majCatalogue() {
-  const q = (byId('rechercheCatalogue')?.value || '').toLowerCase(), qVente = (byId('rechercheArticleVente')?.value || '').trim().toLocaleLowerCase(), list = byId('listeCatalogue'), select = byId('produitSelect'), results = byId('resultatsRechercheVente');
+  const q = normaliserRechercheArticle(byId('rechercheCatalogue')?.value || ''), qVente = normaliserRechercheArticle(byId('rechercheArticleVente')?.value || ''), list = byId('listeCatalogue'), select = byId('produitSelect'), results = byId('resultatsRechercheVente');
   stockUi();
   if (byId('nbCatalogue')) byId('nbCatalogue').textContent = catalogue.length;
   const stockSummary = byId('stockSummary');
@@ -541,8 +560,8 @@ function majCatalogue() {
       if (byId('stockSummaryValue')) byId('stockSummaryValue').textContent = money(stockValue);
     }
   }
-  if (list) list.innerHTML = catalogue.filter(a => String(a.nom || '').toLowerCase().includes(q)).map(a => `<div class="art"><b>${esc(a.nom)}</b><br>${money(a.prix)}${stockEnabled ? '<br>Stock disponible : ' + (Number(a.stock) || 0) : ''}<div class="actions"><button class="btn-light" data-action="edit-article" data-id="${esc(a.id)}">Modifier</button>${stockEnabled ? '<button class="btn-light" data-action="restock-article" data-id="' + esc(a.id) + '">+ Ajouter stock</button>' : ''}<button class="btn-red" data-action="delete-article" data-id="${esc(a.id)}">Supprimer</button></div></div>`).join('') || '<div class="empty">Catalogue vide. Ajoute un article.</div>';
-  const matches = qVente ? catalogue.filter(a => String(a.nom || '').toLocaleLowerCase().includes(qVente) && (!stockEnabled || Number(a.stock) > 0)) : [];
+  if (list) list.innerHTML = catalogue.filter(a => normaliserRechercheArticle(a.nom).includes(q)).map(a => `<div class="art"><b>${esc(a.nom)}</b><br>${money(a.prix)}${stockEnabled ? '<br>Stock disponible : ' + (Number(a.stock) || 0) : ''}<div class="actions"><button class="btn-light" data-action="edit-article" data-id="${esc(a.id)}">Modifier</button>${stockEnabled ? '<button class="btn-light" data-action="restock-article" data-id="' + esc(a.id) + '">+ Ajouter stock</button>' : ''}<button class="btn-red" data-action="delete-article" data-id="${esc(a.id)}">Supprimer</button></div></div>`).join('') || '<div class="empty">Catalogue vide. Ajoute un article.</div>';
+  const matches = qVente ? catalogue.filter(a => normaliserRechercheArticle(a.nom).includes(qVente) && (!stockEnabled || Number(a.stock) > 0)) : [];
   if (results) results.innerHTML = !qVente ? '' : matches.length ? matches.slice(0, 30).map(a => `<button type="button" class="btn-light" data-action="choose-sale-article" data-id="${esc(a.id)}" style="display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px;margin:4px 0"><span>${esc(a.nom)}</span><b>${money(a.prix)}</b></button>`).join('') : '<div class="empty">Aucun article trouvé dans le catalogue.</div>';
   if (select) {
     const old = select.value;
